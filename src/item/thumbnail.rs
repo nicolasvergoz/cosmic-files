@@ -12,9 +12,11 @@ use crate::large_image::{exceeds_memory_limit, should_use_tiling};
 use crate::thumbnail_cacher::{CachedThumbnail, ThumbnailCacher, ThumbnailSize};
 use crate::thumbnailer::thumbnailer;
 
-/// Maximum bytes of text to pass to the editor for preview; caps shaping work to avoid blocking.
-/// Files larger than this get a truncated preview (first N bytes only).
-const TEXT_PREVIEW_MAX_BYTES: usize = 256 * 1024; // 256 KiB
+/// `text_editor::Content::with_text` shapes every line up front while holding the global
+/// font system lock, and glyphs with no font (ESC, CJK without a CJK font) make shaping slow.
+/// Keep the preview to what it can show.
+const TEXT_PREVIEW_MAX_BYTES: usize = 4 * 1024;
+const TEXT_PREVIEW_MAX_LINES: usize = 20;
 /// Maximum file size (bytes) to attempt text preview; files larger than this are skipped entirely.
 const TEXT_PREVIEW_MAX_FILE_BYTES: u64 = 8 * 1000 * 1000; // 8 MiB
 
@@ -245,15 +247,14 @@ impl ItemThumbnail {
                     Ok(())
                 }) {
                     Ok(()) => {
-                        let text = match std::str::from_utf8(&buf) {
-                            Ok(s) => s.to_string(),
-                            Err(e) => {
-                                // Use only the valid UTF-8 prefix (slice is guaranteed valid by valid_up_to())
-                                std::str::from_utf8(&buf[..e.valid_up_to()])
-                                    .unwrap_or("")
-                                    .to_string()
-                            }
+                        let valid = match std::str::from_utf8(&buf) {
+                            Ok(s) => s,
+                            Err(e) => std::str::from_utf8(&buf[..e.valid_up_to()]).unwrap_or(""),
                         };
+                        let text: String = valid
+                            .split_inclusive('\n')
+                            .take(TEXT_PREVIEW_MAX_LINES)
+                            .collect();
                         if !text.is_empty() {
                             return Self::Text(widget::text_editor::Content::with_text(&text));
                         }

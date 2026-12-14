@@ -5705,4 +5705,42 @@ mod tests {
         }
         Ok(())
     }
+
+    fn text_preview(contents: &[u8]) -> io::Result<String> {
+        let dir = TempDir::new()?;
+        let path = dir.path().join("preview.txt");
+        fs::write(&path, contents)?;
+        let item_metadata = ItemMetadata::Path {
+            metadata: fs::metadata(&path)?,
+            children_opt: None,
+        };
+        match ItemThumbnail::new(
+            &path,
+            item_metadata,
+            mime::TEXT_PLAIN,
+            128,
+            100 * 1024 * 1024,
+            1,
+            8,
+        ) {
+            ItemThumbnail::Text(content) => Ok(content.text()),
+            thumb => panic!("expected Text thumbnail, got {thumb:?}"),
+        }
+    }
+
+    #[test]
+    fn item_thumbnail_text_preview_keeps_first_20_lines() -> io::Result<()> {
+        let contents: String = (0..300).map(|i| format!("{i}\n")).collect();
+        let text = text_preview(contents.as_bytes())?;
+        let expected: Vec<String> = (0..20).map(|i| i.to_string()).collect();
+        assert_eq!(text.lines().collect::<Vec<_>>(), expected);
+        Ok(())
+    }
+
+    #[test]
+    fn item_thumbnail_text_preview_caps_long_line() -> io::Result<()> {
+        let text = text_preview(&vec![b'a'; 100 * 1024])?;
+        assert_eq!(text.trim_end().len(), 4 * 1024);
+        Ok(())
+    }
 }
